@@ -7,6 +7,7 @@ public enum AIModelWireAPI: String, Codable, Sendable, Hashable {
     case responses
     case codexResponses
     case anthropic
+    case gemini
 }
 
 /// AI 模型配置信息
@@ -16,6 +17,7 @@ public enum AIModelWireAPI: String, Codable, Sendable, Hashable {
 /// - 通用 `/responses`
 /// - Codex（ChatGPT backend，复用 Responses 协议）
 /// - Anthropic Messages API（`/v1/messages`）
+/// - Gemini API（`/v1beta/models/{model}:generateContent`）
 ///
 /// 端点统一用完整 `baseURL` 配置（如 `https://api.deepseek.com`、`http://localhost:8080`），
 /// 库再按线路追加资源路径。
@@ -24,6 +26,7 @@ public enum AIModelInfoValue: Sendable, Codable, Hashable {
     case responses(ResponsesInfo)
     case codex(CodexInfo)
     case anthropic(AnthropicInfo)
+    case gemini(GeminiInfo)
 
     /// Completions 便捷初始化。
     public init(
@@ -50,6 +53,8 @@ public enum AIModelInfoValue: Sendable, Codable, Hashable {
             return .codexResponses
         case .anthropic:
             return .anthropic
+        case .gemini:
+            return .gemini
         }
     }
 
@@ -63,10 +68,12 @@ public enum AIModelInfoValue: Sendable, Codable, Hashable {
             return info.modelID
         case .anthropic(let info):
             return info.modelID
+        case .gemini(let info):
+            return info.modelID
         }
     }
 
-    /// completions / responses / anthropic 返回 API key，codex 返回 access token。
+    /// completions / responses / anthropic / gemini 返回 API key，codex 返回 access token。
     public var token: String {
         switch self {
         case .completions(let info):
@@ -76,6 +83,8 @@ public enum AIModelInfoValue: Sendable, Codable, Hashable {
         case .codex(let info):
             return info.accessToken
         case .anthropic(let info):
+            return info.token
+        case .gemini(let info):
             return info.token
         }
     }
@@ -90,6 +99,8 @@ public enum AIModelInfoValue: Sendable, Codable, Hashable {
         case .codex(let info):
             return info.baseURL
         case .anthropic(let info):
+            return info.baseURL
+        case .gemini(let info):
             return info.baseURL
         }
     }
@@ -124,6 +135,11 @@ public enum AIModelInfoValue: Sendable, Codable, Hashable {
         return info
     }
 
+    public var geminiInfo: GeminiInfo? {
+        guard case .gemini(let info) = self else { return nil }
+        return info
+    }
+
     public var isResponses: Bool {
         if case .responses = self {
             return true
@@ -140,6 +156,13 @@ public enum AIModelInfoValue: Sendable, Codable, Hashable {
 
     public var isAnthropic: Bool {
         if case .anthropic = self {
+            return true
+        }
+        return false
+    }
+
+    public var isGemini: Bool {
+        if case .gemini = self {
             return true
         }
         return false
@@ -254,6 +277,38 @@ public enum AIModelInfoValue: Sendable, Codable, Hashable {
             [
                 "x-api-key": token,
                 "anthropic-version": apiVersion
+            ]
+        }
+    }
+
+    /// Gemini API（`/v1beta/models/{model}:generateContent`）配置
+    public struct GeminiInfo: Sendable, Codable, Hashable {
+        /// API 访问令牌（`x-goog-api-key`）
+        public let token: String
+
+        /// API 根 URL（默认 `https://generativelanguage.googleapis.com`，请求时追加 `/v1beta/models/{model}:generateContent`）
+        public let baseURL: String
+
+        /// 模型标识符
+        public let modelID: String
+
+        public init(
+            token: String,
+            baseURL: String = "https://generativelanguage.googleapis.com",
+            modelID: String = "gemini-2.5-flash"
+        ) {
+            self.token = token
+            self.baseURL = APIBaseURL.normalize(baseURL)
+            self.modelID = modelID
+        }
+
+        public var resolvedURL: URL? {
+            try? APIBaseURL.parse(baseURL)
+        }
+
+        public var defaultHeaders: [String: String] {
+            [
+                "x-goog-api-key": token
             ]
         }
     }

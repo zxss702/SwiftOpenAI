@@ -153,6 +153,28 @@ nonisolated public func sendMessage(
             extraHeaders: extraHeaders,
             action: action
         )
+    case .gemini(let geminiInfo):
+        return try await sendGeminiMessage(
+            modelInfo: geminiInfo,
+            messages: messages,
+            frequencyPenalty: frequencyPenalty,
+            maxCompletionTokens: maxCompletionTokens,
+            n: n,
+            parallelToolCalls: parallelToolCalls,
+            prediction: prediction,
+            presencePenalty: presencePenalty,
+            responseFormat: responseFormat,
+            stop: stop,
+            temperature: temperature,
+            toolChoice: toolChoice,
+            tools: tools?.map(\.asChatCompletionTool),
+            topP: topP,
+            user: user,
+            thinkLevel: thinkLevel,
+            extraBody: extraBody,
+            extraHeaders: extraHeaders,
+            action: action
+        )
     }
 }
 
@@ -246,6 +268,27 @@ nonisolated public func sendMessageSync(
     case .anthropic(let anthropicInfo):
         return try await sendAnthropicMessage(
             modelInfo: anthropicInfo,
+            messages: messages,
+            frequencyPenalty: frequencyPenalty,
+            maxCompletionTokens: maxCompletionTokens,
+            n: n,
+            parallelToolCalls: parallelToolCalls,
+            prediction: prediction,
+            presencePenalty: presencePenalty,
+            responseFormat: responseFormat,
+            stop: stop,
+            temperature: temperature,
+            toolChoice: toolChoice,
+            tools: tools?.map(\.asChatCompletionTool),
+            topP: topP,
+            user: user,
+            thinkLevel: thinkLevel,
+            extraBody: extraBody,
+            extraHeaders: extraHeaders
+        ) { _ in }
+    case .gemini(let geminiInfo):
+        return try await sendGeminiMessage(
+            modelInfo: geminiInfo,
             messages: messages,
             frequencyPenalty: frequencyPenalty,
             maxCompletionTokens: maxCompletionTokens,

@@ -18,6 +18,7 @@ enum ProviderFamily: String, Sendable {
     case tokenDance
     case deepseek
     case xai
+    case gemini
 
     var providerName: String {
         switch self {
@@ -41,6 +42,8 @@ enum ProviderFamily: String, Sendable {
             return "deepseek"
         case .xai:
             return "xai"
+        case .gemini:
+            return "gemini"
         }
     }
 
@@ -48,7 +51,7 @@ enum ProviderFamily: String, Sendable {
         switch self {
         case .minimax:
             return .reasoningDetails
-        case .openai, .zhipuGLM, .volcengineArk, .dashscope, .genericOpenAICompatible, .tokenDance, .moonshot, .deepseek, .xai:
+        case .openai, .zhipuGLM, .volcengineArk, .dashscope, .genericOpenAICompatible, .tokenDance, .moonshot, .deepseek, .xai, .gemini:
             return .reasoningContent
         }
     }
@@ -60,7 +63,7 @@ enum ProviderFamily: String, Sendable {
         switch self {
         case .openai, .moonshot, .deepseek, .xai:
             return true
-        case .zhipuGLM, .minimax, .volcengineArk, .dashscope, .genericOpenAICompatible, .tokenDance:
+        case .zhipuGLM, .minimax, .volcengineArk, .dashscope, .genericOpenAICompatible, .tokenDance, .gemini:
             return false
         }
     }
@@ -72,7 +75,7 @@ enum ProviderFamily: String, Sendable {
             return .latestReminder
         case .moonshot, .openai, .tokenDance:
             return .system
-        case .dashscope, .volcengineArk, .zhipuGLM, .minimax, .genericOpenAICompatible, .xai:
+        case .dashscope, .volcengineArk, .zhipuGLM, .minimax, .genericOpenAICompatible, .xai, .gemini:
             return .user
         }
     }
@@ -87,7 +90,7 @@ enum ProviderFamily: String, Sendable {
             return .jsonSchema
         case .deepseek, .zhipuGLM, .genericOpenAICompatible, .tokenDance:
             return .jsonObject
-        case .minimax:
+        case .minimax, .gemini:
             return .none
         }
     }
@@ -214,6 +217,9 @@ enum ProviderFamilyResolver {
         if normalizedHost == "tokendance.space" || normalizedHost.hasSuffix(".tokendance.space") {
             return .tokenDance
         }
+        if normalizedHost.hasSuffix(".googleapis.com") && normalizedHost.contains("generativelanguage") {
+            return .gemini
+        }
         return .genericOpenAICompatible
     }
 
@@ -246,7 +252,7 @@ enum ProviderCompatibilityValidator {
                 throw OpenAIError.unsupportedParameterCombination("Moonshot 思考模型暂不支持 tools")
             }
             // Moonshot thinking 模型的 response_format 由 normalizeResponseFormat 剥离，不再硬抛错
-        case .openai, .zhipuGLM, .volcengineArk, .dashscope, .genericOpenAICompatible, .tokenDance, .deepseek, .xai:
+        case .openai, .zhipuGLM, .volcengineArk, .dashscope, .genericOpenAICompatible, .tokenDance, .deepseek, .xai, .gemini:
             break
         }
     }
@@ -793,7 +799,7 @@ enum ProviderRequestEncoder {
         switch family {
         case .minimax:
             break
-        case .openai, .moonshot, .zhipuGLM, .volcengineArk, .dashscope, .genericOpenAICompatible, .tokenDance, .deepseek, .xai:
+        case .openai, .moonshot, .zhipuGLM, .volcengineArk, .dashscope, .genericOpenAICompatible, .tokenDance, .deepseek, .xai, .gemini:
             break
         }
     }

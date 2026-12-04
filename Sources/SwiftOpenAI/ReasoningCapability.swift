@@ -22,6 +22,8 @@ enum ReasoningCapability: Sendable {
     static let three = ["low", "medium", "high"]
     static let throughMax = three + ["xhigh", "max"]
     static let lowHighMax = ["low", "high", "max"]
+    /// Gemini 原生线路 thinkingBudget 档位（-1 为动态预算）。
+    static let geminiThinkingBudgets = [1024, 4096, 16384, -1]
 
     /// Positive intervals are left-closed at each internal boundary. 0 is handled
     /// separately by the control; 1 stays in the final interval.
@@ -46,8 +48,11 @@ enum ReasoningCapability: Sendable {
         func matchesAny(_ prefixes: [String]) -> Bool { prefixes.contains(where: matches) }
         let anthropic = wireAPI == .anthropic
         let completions = wireAPI == .completions
+        let gemini = wireAPI == .gemini
         let switchOnly: Self = .toggle(key: .thinking, canDisable: true)
-        let unknown: Self = anthropic ? .adaptive(standard, canDisable: true) : .levels(standard, off: "none")
+        let unknown: Self = gemini
+            ? .budget(geminiThinkingBudgets, canDisable: true)
+            : anthropic ? .adaptive(standard, canDisable: true) : .levels(standard, off: "none")
 
         if matches("deepseek-v4") || matchesAny(["deepseek-pro", "deepseek-flash"]) {
             if family == .dashscope, completions {
@@ -183,6 +188,9 @@ enum ReasoningCapability: Sendable {
     func apply(to body: inout [String: Any], ratio: Double?, wireAPI: AIModelWireAPI) -> Bool {
         let anthropic = wireAPI == .anthropic
         let completions = wireAPI == .completions
+        if wireAPI == .gemini {
+            return applyGemini(to: &body, ratio: ratio)
+        }
         if case .miniMaxLegacy = self, completions { body["reasoning_split"] = true }
         guard let ratio = Self.normalized(ratio) else {
             let type = (body["thinking"] as? [String: Any])?["type"] as? String
@@ -281,5 +289,31 @@ enum ReasoningCapability: Sendable {
             return false
         }
         return true
+    }
+
+    /// Gemini 原生线路：把统一思考强度写入 `generationConfig.thinkingConfig.thinkingBudget`。
+    private func applyGemini(to body: inout [String: Any], ratio: Double?) -> Bool {
+        let budget: Int?
+        switch self {
+        case .unsupported:
+            budget = nil
+        case .budget(let budgets, let canDisable):
+            guard let ratio = Self.normalized(ratio) else { budget = nil; break }
+            if ratio == 0, canDisable {
+                budget = 0
+            } else {
+                budget = Self.tier(ratio, in: budgets)
+            }
+        default:
+            guard let ratio = Self.normalized(ratio) else { budget = nil; break }
+            budget = ratio == 0 ? 0 : Self.tier(ratio, in: Self.geminiThinkingBudgets)
+        }
+        guard let budget else { return false }
+        var generationConfig = body["generationConfig"] as? [String: Any] ?? [:]
+        var thinkingConfig = generationConfig["thinkingConfig"] as? [String: Any] ?? [:]
+        thinkingConfig["thinkingBudget"] = budget
+        generationConfig["thinkingConfig"] = thinkingConfig
+        body["generationConfig"] = generationConfig
+        return budget != 0
     }
 }
