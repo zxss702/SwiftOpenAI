@@ -93,7 +93,7 @@ enum ReasoningCapability: Sendable {
             if matchesAny(["o1", "o3", "o4-mini"]) {
                 return .levels(matches("o3-pro") ? ["high"] : three, off: nil)
             }
-            if matchesAny(["gpt-6-2-astra", "gpt-6-2-sol", "gpt-6-1-sol", "gpt-6-astra"]) {
+            if matchesAny(["gpt-6-3-astra", "gpt-6-3-sol", "gpt-6-2-astra", "gpt-6-2-sol", "gpt-6-1-sol", "gpt-6-astra"]) {
                 return .levels(throughMax, off: nil)
             }
             if matchesAny(["gpt-5-6", "gpt-6-1-terra", "gpt-6-sol", "gpt-6-luna"]) {

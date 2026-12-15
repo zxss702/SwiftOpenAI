@@ -74,6 +74,8 @@ final class ReasoningCapabilityTests: XCTestCase {
         XCTAssertEqual(body("kimi-k3.1-pro", 0, family: .tokenDance)["reasoning_effort"] as? String, "low")
         XCTAssertEqual(body("glm-5.3-flashx", 0, family: .tokenDance)["reasoning_effort"] as? String, "low")
         XCTAssertEqual(body("minimax-m3.1-flash", 0, family: .tokenDance)["reasoning_effort"] as? String, "low")
+        XCTAssertEqual((body("gpt-6.3-astra", 0, .codexResponses)["reasoning"] as? [String: String])?["effort"], "low")
+        XCTAssertEqual((body("gpt-6.3-astra", 1, .codexResponses)["reasoning"] as? [String: String])?["effort"], "max")
     }
 
 }
