@@ -187,6 +187,20 @@ nonisolated func makeResponsesRequestBody(
     for (key, value) in extraBody ?? [:] {
         body[key] = value.anyValue
     }
+    if capability.usesVideoReference, let input = body["input"] as? [[String: Any]],
+       input.contains(where: { item in
+           let parts = item["content"] as? [[String: Any]]
+           return item["role"] as? String == "user" && parts?.contains { $0["type"] as? String == "input_video_reference" } == true
+       }) {
+        var definitions = body["tools"] as? [[String: Any]] ?? []
+        if !definitions.contains(where: { $0["type"] as? String == "video_read" }) {
+            definitions.append(["type": "video_read", "execution": "server"])
+        }
+        body["tools"] = definitions
+        if toolChoice == nil && extraBody?["tool_choice"] == nil {
+            body["tool_choice"] = "auto"
+        }
+    }
     ReasoningCapability.resolve(model: modelID, family: family, wireAPI: wireAPI)
         .apply(to: &body, ratio: thinkLevel, wireAPI: wireAPI)
     if wireAPI == .codexResponses {
@@ -378,7 +392,14 @@ private nonisolated func encodeResponsesUserContent(
                     hasUnsupportedImage = true
                 }
             case .video(let video):
-                if capability.supportsVideo {
+                if capability.usesVideoReference {
+                    let id = video.videoUrl.url
+                    guard id.hasPrefix("file-"), id.count > 5 else {
+                        throw OpenAIError.unsupportedParameterCombination("GPT 视频需要 video data URL 或 OpenAI file- 文件 ID")
+                    }
+                    keptSupportedMedia = true
+                    encodedParts.append(["type": "input_video_reference", "execution": "server", "file_id": id])
+                } else if capability.supportsVideo {
                     keptSupportedMedia = true
                     encodedParts.append([
                         "type": "input_video",
@@ -456,7 +477,7 @@ private nonisolated func encodeResponsesToolOutput(
                     hasUnsupportedImage = true
                 }
             case .video(let video):
-                if capability.supportsVideo {
+                if capability.supportsVideo && !capability.usesVideoReference {
                     keptSupportedMedia = true
                     encodedParts.append([
                         "type": "input_video",

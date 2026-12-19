@@ -42,6 +42,7 @@ nonisolated func sendResponsesMessage(
         baseURL: modelInfo.baseURL,
         modelID: modelInfo.modelID,
         bearerToken: modelInfo.token,
+        wireAPI: .responses,
         priorBindings: priorBindings,
         extraHeaders: extraHeaders
     )

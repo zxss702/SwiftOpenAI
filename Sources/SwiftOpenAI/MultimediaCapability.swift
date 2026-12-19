@@ -4,6 +4,7 @@ import Foundation
 struct MultimediaCapability: Sendable, Equatable {
     var supportsImage: Bool
     var supportsVideo: Bool
+    var usesVideoReference = false
 
     static let none = MultimediaCapability(supportsImage: false, supportsVideo: false)
 }
@@ -44,7 +45,8 @@ enum MultimediaCapabilityResolver {
 
         if family == .openai {
             capability.supportsImage = true
-            capability.supportsVideo = false
+            capability.usesVideoReference = wireAPI == .responses && id == "gpt-6.3-astra"
+            capability.supportsVideo = capability.usesVideoReference
         }
         if wireAPI == .codexResponses {
             capability.supportsVideo = false

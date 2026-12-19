@@ -16,6 +16,7 @@ private enum OffloadTarget {
     case dashScopeOSS
     /// Kimi Files API：`data:` 视频上传后改写为 `ms://` URL；图像保留 base64（Kimi 原生支持）。
     case moonshotFiles
+    case openAIVideo
 }
 
 /// 按厂家将消息中的内联 `data:` 图像/视频旁路为文件引用，并维护 ``FileBinding`` 缓存。
@@ -24,6 +25,7 @@ nonisolated func offloadVisionMediaIfNeeded(
     baseURL: String,
     modelID: String,
     bearerToken: String,
+    wireAPI: AIModelWireAPI = .completions,
     priorBindings: [String: FileBinding] = [:],
     extraHeaders: [String: String]? = nil
 ) async throws -> VisionOffloadResult {
@@ -33,6 +35,9 @@ nonisolated func offloadVisionMediaIfNeeded(
     } else {
         let host = APIBaseURL.host(of: baseURL) ?? ""
         switch ProviderFamilyResolver.resolve(host: host) {
+        case .openai:
+            let capability = MultimediaCapabilityResolver.resolve(family: .openai, wireAPI: wireAPI, model: modelID)
+            target = capability.usesVideoReference ? .openAIVideo : nil
         case .dashscope:
             // Token Plan 网关无 /api/v1/uploads（实测 404 空 body），图像保持内联 base64。
             target = ProviderFamilyResolver.isTokenPlan(host: host) ? nil : .dashScopeOSS
@@ -63,7 +68,7 @@ nonisolated func offloadVisionMediaIfNeeded(
                 extraHeaders: extraHeaders
             )
             rewritten.append(.user(UserMessageParam(content: content, name: user.name)))
-        case .tool(let tool):
+        case .tool(let tool) where target != .openAIVideo:
             let content = try await rewriteToolContent(
                 tool.content,
                 target: target,
@@ -126,7 +131,7 @@ private nonisolated func rewriteUserContent(
                     } else {
                         out.append(part)
                     }
-                case .moonshotFiles:
+                case .moonshotFiles, .openAIVideo:
                     out.append(part)
                 }
             case .video(let video):
@@ -195,7 +200,7 @@ private nonisolated func rewriteToolContent(
                     } else {
                         out.append(part)
                     }
-                case .moonshotFiles:
+                case .moonshotFiles, .openAIVideo:
                     out.append(part)
                 }
             case .video(let video):
@@ -220,7 +225,7 @@ private nonisolated func rewriteToolContent(
     }
 }
 
-/// 视频旁路：dashscope 上传得 `oss://` URL，moonshot 上传得 `ms://` URL；其余厂家或不可解析时返回 nil（保持原 part）。
+/// 视频旁路：DashScope 使用 oss://，Kimi 使用 ms://，OpenAI 直接引用文件 ID。
 private nonisolated func resolveVideoFileURL(
     _ url: String,
     target: OffloadTarget,
@@ -242,30 +247,39 @@ private nonisolated func resolveVideoFileURL(
             bearerToken: bearerToken,
             extraHeaders: extraHeaders
         )
-    case .moonshotFiles:
+    case .moonshotFiles, .openAIVideo:
         guard let payload = decodeDataURL(url) else { return nil }
+        let prefix = target == .moonshotFiles ? "ms://" : ""
+        var filesBase = baseURL
+        if target == .openAIVideo {
+            guard payload.mimeType.hasPrefix("video/"), !payload.data.isEmpty,
+                  !payload.mimeType.contains(where: { $0.isWhitespace }) else {
+                throw OpenAIError.unsupportedParameterCombination("GPT 视频需要有效的 video data URL")
+            }
+            filesBase = try APIBaseURL.appendResponses(to: baseURL).deletingLastPathComponent().absoluteString
+        }
         let sha = ContentBlocksCrypto.sha256Hex(of: payload.data)
         let key = MessageContentBlocks.fileBindingKey(sha256Hex: sha, baseURL: baseURL)
         if let existing = bindings[key], existing.isUsable() {
-            return "ms://\(existing.fileId)"
+            return prefix + existing.fileId
         }
         let filename = "upload.\(extensionForMimeType(payload.mimeType))"
         let uploaded = try await uploadOpenAIFile(
-            baseURL: baseURL,
+            baseURL: filesBase,
             bearerToken: bearerToken,
             fileData: payload.data,
             filename: filename,
-            purpose: "video",
+            purpose: target == .moonshotFiles ? "video" : "user_data",
             mimeType: payload.mimeType,
             extraHeaders: extraHeaders
         )
-        // Kimi 文件不过期，expiresAt 留空。
         bindings[key] = FileBinding(
             fileId: uploaded.id,
+            expiresAt: target == .openAIVideo ? uploaded.expiresDate : nil,
             filename: uploaded.filename ?? filename,
             byteCount: uploaded.bytes ?? payload.data.count
         )
-        return "ms://\(uploaded.id)"
+        return prefix + uploaded.id
     }
 }
 

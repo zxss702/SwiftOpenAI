@@ -3,6 +3,39 @@ import XCTest
 
 final class ResponsesEncodingTests: XCTestCase {
 
+    func testAstraVideoReferencesAndServerTool() async throws {
+        let base = "https://api.openai.com/v1"
+        let model = "gpt-6.3-astra"
+        let key = MessageContentBlocks.fileBindingKey(
+            sha256Hex: ContentBlocksCrypto.sha256Hex(of: TestFixtures.tinyVideo), baseURL: base
+        )
+        let url = "data:video/mp4;base64,\(TestFixtures.tinyVideo.base64EncodedString())"
+        let result = try await offloadVisionMediaIfNeeded(
+            messages: [.user(UserMessageParam(content: .contentParts([
+                .text(.init(text: "watch")),
+                .video(.init(videoUrl: .init(url: url, fps: 2))),
+                .video(.init(videoUrl: .init(url: "file-direct", fps: 2)))
+            ])))],
+            baseURL: base, modelID: model, bearerToken: "test", wireAPI: .responses,
+            priorBindings: [key: FileBinding(fileId: "file-cached")]
+        )
+        let body = try makeResponsesRequestBody(
+            modelID: model, messages: result.messages, frequencyPenalty: nil, maxCompletionTokens: nil,
+            parallelToolCalls: nil, presencePenalty: nil, responseFormat: nil, stop: nil, temperature: nil,
+            toolChoice: nil, tools: nil, topP: nil, thinkLevel: nil, extraBody: nil, baseURL: base
+        )
+        let input = try XCTUnwrap(body["input"] as? [[String: Any]])
+        let parts = try XCTUnwrap(input.first?["content"] as? [[String: String]])
+        XCTAssertEqual(parts.compactMap { $0["file_id"] }, ["file-cached", "file-direct"])
+        XCTAssertEqual(parts.last, ["type": "input_video_reference", "execution": "server", "file_id": "file-direct"])
+        XCTAssertEqual(body["tools"] as? [[String: String]], [["type": "video_read", "execution": "server"]])
+        XCTAssertEqual(body["tool_choice"] as? String, "auto")
+        for wire in [AIModelWireAPI.completions, .codexResponses] {
+            XCTAssertFalse(MultimediaCapabilityResolver.resolve(family: .openai, wireAPI: wire, model: model).supportsVideo)
+        }
+        XCTAssertFalse(MultimediaCapabilityResolver.resolve(family: .openai, wireAPI: .responses, model: "gpt-unknown").supportsVideo)
+    }
+
     func testAppendResponsesPathDoesNotDuplicate() throws {
         let base = try XCTUnwrap(URL(string: "https://api.openai.com/v1"))
         XCTAssertEqual(appendResponsesPath(to: base).absoluteString, "https://api.openai.com/v1/responses")
