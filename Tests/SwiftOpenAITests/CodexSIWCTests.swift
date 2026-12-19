@@ -44,21 +44,42 @@ final class CodexSIWCTests: XCTestCase {
         XCTAssertEqual((input.first?["tools"] as? [[String: Any]])?.first?["name"] as? String, "read_file")
     }
 
+    func testSIWCErrorDescriptions() {
+        let denied = codexHTTPError(body: #"{"error":{"code":"subscription_sharing_user_not_eligible","message":"denied"}}"#,
+            status: 403, requestID: "req_test")
+        XCTAssertEqual(denied.localizedDescription, "当前账户不支持在神衍中使用 chatGPT 模型。")
+        XCTAssertEqual(denied.message, "denied")
+        let unknown = codexHTTPError(body: #"{"detail":"internal details"}"#, status: 503, requestID: "req_test")
+        XCTAssertEqual(unknown.localizedDescription, "ChatGPT 服务暂时不可用，请稍后再试。")
+    }
+
     func testStreamFailurePreservesCodeParamAndRequestID() async throws {
-        let helper = OpenAISendMessageValueHelper()
-        var state = ResponsesStreamState()
-        var metadata = ChatResponseMetadata(providerName: "openai-codex", requestID: "req_test",
-            resolvedModel: "test", resolvedBasePath: "/v1")
-        let sse = try TestFixtures.makeSSELine(["type": "response.failed", "response": ["error": [
-            "code": "subscription_sharing_usage_unavailable", "param": "usage", "message": "try later"
-        ]]]) + "\n"
-        do {
-            try await processResponsesSSEBytes(Data(sse.utf8), actorHelper: helper, state: &state, metadata: &metadata)
-            XCTFail("Expected a structured SIWC error")
-        } catch let error as CodexResponseError {
-            XCTAssertEqual(error.code, "subscription_sharing_usage_unavailable")
-            XCTAssertEqual(error.param, "usage")
-            XCTAssertEqual(error.requestID, "req_test")
+        let failures: [([String: Any], String, String)] = [
+            (["type": "error", "error": ["code": "subscription_sharing_usage_limit_exceeded",
+                "param": "usage", "message": "try later"]], "subscription_sharing_usage_limit_exceeded",
+                "您已达到 chatGPT 限额，请稍后再试!"),
+            (["type": "error", "code": "subscription_sharing_usage_unavailable", "param": "usage",
+                "message": "try later"], "subscription_sharing_usage_unavailable", "暂时无法查询 ChatGPT 用量，请稍后再试。"),
+            (["type": "response.failed", "response": ["error": ["code": "subscription_sharing_usage_unavailable",
+                "param": "usage", "message": "try later"]]], "subscription_sharing_usage_unavailable",
+                "暂时无法查询 ChatGPT 用量，请稍后再试。")
+        ]
+        for (event, code, description) in failures {
+            let helper = OpenAISendMessageValueHelper()
+            var state = ResponsesStreamState()
+            var metadata = ChatResponseMetadata(providerName: "openai-codex", requestID: "req_test",
+                resolvedModel: "test", resolvedBasePath: "/v1")
+            let sse = try TestFixtures.makeSSELine(event) + "\n"
+            do {
+                try await processResponsesSSEBytes(Data(sse.utf8), actorHelper: helper, state: &state, metadata: &metadata)
+                XCTFail("Expected a structured SIWC error")
+            } catch let error as CodexResponseError {
+                XCTAssertEqual(error.code, code)
+                XCTAssertEqual(error.localizedDescription, description)
+                XCTAssertEqual(error.message, "try later")
+                XCTAssertEqual(error.param, "usage")
+                XCTAssertEqual(error.requestID, "req_test")
+            }
         }
     }
 

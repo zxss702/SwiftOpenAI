@@ -178,22 +178,14 @@ private nonisolated func processResponsesSSELine(
         }
         state.isComplete = true
 
-    case "response.failed":
-        if let response = json["response"] as? [String: Any],
-           let error = response["error"] as? [String: Any] {
-            let message = (error["message"] as? String) ?? dataString
-            if metadata.providerName == "openai-codex" {
-                throw CodexResponseError(statusCode: 200, code: error["code"] as? String,
-                    param: error["param"] as? String, message: message, requestID: metadata.requestID)
-            }
-            throw OpenAIError.invalidResponse(message, code: 200)
-        }
-        throw OpenAIError.invalidResponse(dataString, code: 200)
+    case "response.failed" where metadata.providerName == "openai-codex",
+         "error" where metadata.providerName == "openai-codex":
+        throw codexResponseError(json, body: dataString, status: 200, requestID: metadata.requestID)
 
-    case "error" where metadata.providerName == "openai-codex":
-        throw CodexResponseError(statusCode: 200, code: json["code"] as? String,
-            param: json["param"] as? String, message: json["message"] as? String ?? dataString,
-            requestID: metadata.requestID)
+    case "response.failed":
+        let response = json["response"] as? [String: Any]
+        let error = response?["error"] as? [String: Any]
+        throw OpenAIError.invalidResponse(error?["message"] as? String ?? dataString, code: 200)
 
     case "response.incomplete":
         let reason = ((json["response"] as? [String: Any])?["incomplete_details"] as? [String: Any])?["reason"] as? String
