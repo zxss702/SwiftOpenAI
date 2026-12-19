@@ -288,7 +288,8 @@ nonisolated func encodeResponsesInputItems(
     capability: MultimediaCapability = .none,
     wireAPI: AIModelWireAPI = .responses
 ) throws -> [[String: Any]] {
-    try messages.flatMap { message -> [[String: Any]] in
+    var pendingVideos: [[String: Any]] = []
+    return try messages.enumerated().flatMap { index, message -> [[String: Any]] in
         switch message {
         case .system(let systemMessage):
             guard case .textContent(let text) = systemMessage.content, !text.isEmpty else {
@@ -342,11 +343,34 @@ nonisolated func encodeResponsesInputItems(
             return items
 
         case .tool(let toolMessage):
-            return [[
+            var output = toolMessage.content
+            if capability.usesVideoReference, case .contentParts(let parts) = output {
+                var videos: [UserMessageParam.Content.ContentPart] = []
+                let remaining = parts.filter { part in
+                    guard case .video(let video) = part else { return true }
+                    videos.append(.video(.init(videoUrl: .init(url: video.videoUrl.url, fps: video.videoUrl.fps))))
+                    return false
+                }
+                if !videos.isEmpty {
+                    output = remaining.isEmpty ? .textContent("Video attached separately.") : .contentParts(remaining)
+                    let source = "Video from tool output \(toolMessage.toolCallId):"
+                    videos.insert(.text(.init(text: source)), at: 0)
+                    pendingVideos.append([
+                        "type": "message",
+                        "role": "user",
+                        "content": try encodeResponsesUserContent(.contentParts(videos), capability: capability)
+                    ])
+                }
+            }
+            let item: [String: Any] = [
                 "type": "function_call_output",
                 "call_id": toolMessage.toolCallId,
-                "output": try encodeResponsesToolOutput(toolMessage.content, capability: capability)
-            ]]
+                "output": try encodeResponsesToolOutput(output, capability: capability)
+            ]
+            // Keep parallel function outputs together before adding user video references.
+            if index + 1 < messages.count, case .tool = messages[index + 1] { return [item] }
+            defer { pendingVideos.removeAll() }
+            return [item] + pendingVideos
         }
     }
 }

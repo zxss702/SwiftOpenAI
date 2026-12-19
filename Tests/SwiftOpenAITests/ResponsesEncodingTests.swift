@@ -36,6 +36,43 @@ final class ResponsesEncodingTests: XCTestCase {
         XCTAssertFalse(MultimediaCapabilityResolver.resolve(family: .openai, wireAPI: .responses, model: "gpt-unknown").supportsVideo)
     }
 
+    func testAstraToolVideosFollowParallelOutputs() async throws {
+        let base = "https://api.openai.com/v1"
+        let model = "gpt-6.3-astra"
+        let key = MessageContentBlocks.fileBindingKey(
+            sha256Hex: ContentBlocksCrypto.sha256Hex(of: TestFixtures.tinyVideo), baseURL: base
+        )
+        let url = "data:video/mp4;base64,\(TestFixtures.tinyVideo.base64EncodedString())"
+        let result = try await offloadVisionMediaIfNeeded(
+            messages: [
+                .tool(ToolMessageParam(content: .contentParts([
+                    .text(.init(text: "read")), .file(.init(fileId: "file-image")),
+                    .video(.init(videoUrl: .init(url: url, fps: 2)))
+                ]), toolCallId: "call_a")),
+                .tool(ToolMessageParam(content: .contentParts([
+                    .video(.init(videoUrl: .init(url: "file-direct", fps: 2)))
+                ]), toolCallId: "call_b"))
+            ],
+            baseURL: base, modelID: model, bearerToken: "test", wireAPI: .responses,
+            priorBindings: [key: FileBinding(fileId: "file-cached")]
+        )
+        let body = try makeResponsesRequestBody(
+            modelID: model, messages: result.messages, frequencyPenalty: nil, maxCompletionTokens: nil,
+            parallelToolCalls: nil, presencePenalty: nil, responseFormat: nil, stop: nil, temperature: nil,
+            toolChoice: nil, tools: nil, topP: nil, thinkLevel: nil, extraBody: nil, baseURL: base
+        )
+        let input = try XCTUnwrap(body["input"] as? [[String: Any]])
+        XCTAssertEqual(input.compactMap { $0["type"] as? String }, ["function_call_output", "function_call_output", "message", "message"])
+        XCTAssertEqual(input.compactMap { $0["call_id"] as? String }, ["call_a", "call_b"])
+        let output = try XCTUnwrap(input.first?["output"] as? [[String: String]])
+        XCTAssertEqual(output, [["type": "input_text", "text": "read"], ["type": "input_image", "file_id": "file-image"]])
+        let videos = input.compactMap { $0["content"] as? [[String: String]] }
+        XCTAssertEqual(videos.compactMap { $0.first?["text"] }, ["Video from tool output call_a:", "Video from tool output call_b:"])
+        XCTAssertEqual(videos.compactMap { $0.last?["file_id"] }, ["file-cached", "file-direct"])
+        XCTAssertEqual(body["tools"] as? [[String: String]], [["type": "video_read", "execution": "server"]])
+        XCTAssertEqual(try encodeResponsesInputItems(result.messages).count, 2)
+    }
+
     func testAppendResponsesPathDoesNotDuplicate() throws {
         let base = try XCTUnwrap(URL(string: "https://api.openai.com/v1"))
         XCTAssertEqual(appendResponsesPath(to: base).absoluteString, "https://api.openai.com/v1/responses")

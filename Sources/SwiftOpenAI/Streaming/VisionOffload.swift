@@ -68,7 +68,7 @@ nonisolated func offloadVisionMediaIfNeeded(
                 extraHeaders: extraHeaders
             )
             rewritten.append(.user(UserMessageParam(content: content, name: user.name)))
-        case .tool(let tool) where target != .openAIVideo:
+        case .tool(let tool):
             let content = try await rewriteToolContent(
                 tool.content,
                 target: target,
