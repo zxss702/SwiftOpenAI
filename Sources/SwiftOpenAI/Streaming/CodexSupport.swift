@@ -34,7 +34,6 @@ nonisolated func sendCodexResponsesMessage(
         baseURL: modelInfo.baseURL,
         modelID: modelInfo.modelID,
         bearerToken: modelInfo.accessToken,
-        wireAPI: .codexResponses,
         priorBindings: priorBindings,
         extraHeaders: extraHeaders
     )
