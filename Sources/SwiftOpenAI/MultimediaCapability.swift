@@ -45,10 +45,9 @@ enum MultimediaCapabilityResolver {
 
         if family == .openai {
             capability.supportsImage = true
-            capability.usesVideoReference = wireAPI == .responses && id == "gpt-6.3-astra"
+            capability.usesVideoReference = (wireAPI == .responses || wireAPI == .codexResponses) && id == "gpt-6.3-astra"
             capability.supportsVideo = capability.usesVideoReference
-        }
-        if wireAPI == .codexResponses {
+        } else if wireAPI == .codexResponses {
             capability.supportsVideo = false
         }
 
