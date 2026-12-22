@@ -115,6 +115,10 @@ final class ResponsesEncodingTests: XCTestCase {
         XCTAssertNil(body["instructions"])
         XCTAssertEqual(body["stream"] as? Bool, true)
         XCTAssertEqual(body["store"] as? Bool, false)
+        XCTAssertNil(body["cache_control"])
+        XCTAssertNil(body["cachedContent"])
+        XCTAssertNil(body["prompt_cache_key"])
+        XCTAssertNil(body["prompt_cache_retention"])
         XCTAssertEqual(body["include"] as? [String], ["reasoning.encrypted_content"])
     }
 

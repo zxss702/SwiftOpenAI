@@ -36,7 +36,11 @@ final class CodexSupportTests: XCTestCase {
                 extraHeaders: nil
             )
             let body = try TestFixtures.requestBody(from: prepared.urlRequest)
-            let input = try XCTUnwrap(body["input"] as? [[String: Any]])
+            XCTAssertNil(body["cache_control"])
+        XCTAssertNil(body["cachedContent"])
+        XCTAssertNil(body["prompt_cache_key"])
+        XCTAssertNil(body["prompt_cache_retention"])
+        let input = try XCTUnwrap(body["input"] as? [[String: Any]])
             XCTAssertEqual(input.count, 3)
             let userContent = try XCTUnwrap(input[0]["content"] as? [[String: Any]])
             XCTAssertEqual(input[2]["type"] as? String, "function_call_output")
