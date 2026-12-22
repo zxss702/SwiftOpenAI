@@ -72,10 +72,11 @@ nonisolated func makeGeminiURLRequest(
     extraBody: [String: AnyCodableValue]?,
     extraHeaders: [String: String]?,
     stream: Bool,
-    fileBindings: [String: FileBinding] = [:]
+    fileBindings: [String: FileBinding] = [:],
+    cacheTransport: @escaping GeminiCacheTransport = { try await openAIHTTPData(for: $0) }
 ) async throws -> PreparedGeminiRequest {
     let url = try makeGeminiURL(baseURL: modelInfo.baseURL, modelID: modelInfo.modelID, stream: stream)
-    let body = try await makeGeminiRequestBody(
+    var body = try await makeGeminiRequestBody(
         modelID: modelInfo.modelID,
         messages: messages,
         maxCompletionTokens: maxCompletionTokens,
@@ -92,7 +93,6 @@ nonisolated func makeGeminiURLRequest(
     var request = URLRequest(url: url)
     request.timeoutInterval = openAIURLRequestTimeout
     request.httpMethod = "POST"
-    request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue(stream ? "text/event-stream" : "application/json", forHTTPHeaderField: "Accept")
     request.setValue(OpenAIConfiguration.defaultUserAgent, forHTTPHeaderField: "User-Agent")
@@ -100,9 +100,12 @@ nonisolated func makeGeminiURLRequest(
     for (key, value) in extraHeaders ?? [:] {
         request.setValue(value, forHTTPHeaderField: key)
     }
-    for (key, value) in modelInfo.defaultHeaders {
+    for (key, value) in modelInfo.defaultHeaders where !value.isEmpty {
         request.setValue(value, forHTTPHeaderField: key)
     }
+
+    try await applyGeminiPromptCache(to: &body, request: request, transport: cacheTransport)
+    request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
 
     return PreparedGeminiRequest(
         urlRequest: request,
