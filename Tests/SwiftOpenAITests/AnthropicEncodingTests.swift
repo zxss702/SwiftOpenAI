@@ -45,6 +45,7 @@ final class AnthropicEncodingTests: XCTestCase {
         XCTAssertEqual(body["stream"] as? Bool, true)
         XCTAssertEqual(body["max_tokens"] as? Int, 4096)
         XCTAssertNil(body["system"])
+        XCTAssertEqual(body["cache_control"] as? [String: String], ["type": "ephemeral"])
     }
 
     func testSystemAndReminderFoldIntoSystem() throws {

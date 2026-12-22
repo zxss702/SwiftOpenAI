@@ -115,7 +115,7 @@ nonisolated func makeAnthropicRequestBody(
     extraBody: [String: AnyCodableValue]?,
     baseURL: String? = nil
 ) throws -> [String: Any] {
-    let host = baseURL.flatMap { APIBaseURL.host(of: $0) } ?? ""
+    let host = baseURL.flatMap { APIBaseURL.host(of: $0) }?.lowercased() ?? ""
     let family = ProviderFamilyResolver.resolve(host: host)
     let capability = MultimediaCapabilityResolver.resolve(
         family: family,
@@ -161,6 +161,76 @@ nonisolated func makeAnthropicRequestBody(
         choice["type"] = "auto"
         choice.removeValue(forKey: "name")
         body["tool_choice"] = choice
+    }
+
+    // DeepSeek and Kimi already write the cache without a marker.
+    guard family != .deepseek, family != .moonshot, body["cache_control"] == nil else { return body }
+
+    let system = body["system"] as? [[String: Any]] ?? []
+    let tools = body["tools"] as? [[String: Any]] ?? []
+    let messages = body["messages"] as? [[String: Any]] ?? []
+    let hasExplicitBreakpoint = system.contains { $0["cache_control"] != nil }
+        || tools.contains { $0["cache_control"] != nil }
+        || messages.contains { message in
+            (message["content"] as? [[String: Any]])?.contains { $0["cache_control"] != nil } == true
+        }
+    guard !hasExplicitBreakpoint else { return body }
+
+    let cacheControl = ["type": "ephemeral"]
+    let isBedrockRuntime = (host.hasPrefix("bedrock-runtime.") || host.hasPrefix("bedrock-runtime-fips."))
+        && (host.hasSuffix(".amazonaws.com") || host.hasSuffix(".amazonaws.com.cn") || host.hasSuffix(".api.aws"))
+    let path = baseURL.map(APIBaseURL.configuredPath(of:)) ?? ""
+    let isDashScope = (family == .dashscope || host.hasSuffix(".maas.aliyuncs.com"))
+        && (path == "/apps/anthropic" || path.hasPrefix("/apps/anthropic/"))
+    var usesDashScopeBreakpoint = false
+    if isDashScope {
+        let model = body["model"] as? String ?? modelID
+        switch model {
+        case "qwen4-max", "qwen4-35b-a3b", "kimi-k3.1-pro", "kimi-k3":
+            break
+        case "qwen3.8-max", "qwen3.8-max-0902", "qwen3.7-max", "qwen3.7-max-2026-05-20", "qwen3.7-max-2026-06-08",
+             "qwen3.8-2.4t-a95b", "qwen3.8-27b", "qwen3.7-plus", "qwen3.7-plus-2026-05-26", "qwen3.6-plus",
+             "qwen3.5-plus", "qwen3.5-plus-2026-04-20", "qwen-plus", "qwen3.8-flash", "qwen3.7-flash",
+             "qwen3.7-flash-2026-07-15", "qwen3.6-flash", "qwen3.5-flash", "qwen-flash", "qwen3-coder-flash",
+             "qwen3-vl-plus", "qwen-plus-character", "qwen-doc-turbo", "kimi-k2.6", "kimi-k2.5", "kimi-k2.7-code", "glm-5.1":
+            usesDashScopeBreakpoint = true
+        default:
+            // Some models are implicit-only; do not send an undocumented marker.
+            return body
+        }
+    }
+    guard family == .minimax || isBedrockRuntime || usesDashScopeBreakpoint else {
+        body["cache_control"] = cacheControl
+        return body
+    }
+
+    // Use a stable breakpoint for providers or models with only block-level control.
+    if let text = body["system"] as? String, !text.isEmpty {
+        body["system"] = [["type": "text", "text": text, "cache_control": cacheControl] as [String: Any]]
+    } else if let index = system.lastIndex(where: { $0["type"] as? String == "text" }) {
+        var blocks = system
+        blocks[index]["cache_control"] = cacheControl
+        body["system"] = blocks
+    } else if !usesDashScopeBreakpoint, !tools.isEmpty {
+        var blocks = tools
+        blocks[blocks.count - 1]["cache_control"] = cacheControl
+        body["tools"] = blocks
+    } else {
+        var markedMessages = messages
+        for index in messages.indices where messages[index]["role"] as? String == "user" {
+            let content = messages[index]["content"]
+            if let text = content as? String, !text.isEmpty {
+                markedMessages[index]["content"] = [["type": "text", "text": text, "cache_control": cacheControl] as [String: Any]]
+            } else if var blocks = content as? [[String: Any]],
+                      let blockIndex = blocks.lastIndex(where: { $0["type"] as? String == "text" }) {
+                blocks[blockIndex]["cache_control"] = cacheControl
+                markedMessages[index]["content"] = blocks
+            } else {
+                continue
+            }
+            body["messages"] = markedMessages
+            break
+        }
     }
 
     return body
