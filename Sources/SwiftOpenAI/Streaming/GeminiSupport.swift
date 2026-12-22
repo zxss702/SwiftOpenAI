@@ -148,7 +148,8 @@ private nonisolated func executeGeminiStreamWithHTTPClient(
         resolvedBasePath: metadata.resolvedBasePath,
         contentBlocks: mergeContentBlocksForResult(
             anthropic: nil,
-            fileBindings: preparedRequest.fileBindings
+            fileBindings: preparedRequest.fileBindings,
+            geminiToolThoughtSignatures: state.toolThoughtSignatures
         )
     )
 }

@@ -4,6 +4,7 @@ struct GeminiStreamState {
     var sseBuffer = SSEByteBuffer()
     var isComplete = false
     var usage: ChatStreamResult.Choice.UsageInfo?
+    var toolThoughtSignatures: [String: String] = [:]
 }
 
 nonisolated func processGeminiSSEBytes(
@@ -76,10 +77,14 @@ nonisolated func processGeminiResponseJSON(
                         argumentsJSON = "{}"
                     }
                     let existingCalls = await actorHelper.allToolCalls
+                    let toolCallID = "call_\(existingCalls.count)"
+                    if let signature = part["thoughtSignature"] as? String {
+                        state.toolThoughtSignatures[toolCallID] = signature
+                    }
                     await actorHelper.appendAllToolCalls(
                         .init(
                             index: existingCalls.count,
-                            id: "call_\(existingCalls.count)",
+                            id: toolCallID,
                             type: "function",
                             function: .init(name: name, arguments: argumentsJSON)
                         )

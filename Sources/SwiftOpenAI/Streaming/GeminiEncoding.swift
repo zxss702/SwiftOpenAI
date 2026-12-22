@@ -368,12 +368,16 @@ private nonisolated func encodeGeminiAssistantContent(
         parts.append(["text": text])
     }
     for toolCall in assistant.toolCalls ?? [] {
-        parts.append([
+        var part: [String: Any] = [
             "functionCall": [
                 "name": toolCall.function.name,
                 "args": parseGeminiJSONObject(from: toolCall.function.arguments)
             ] as [String: Any]
-        ])
+        ]
+        if let signature = assistant.contentBlocks?.geminiToolThoughtSignatures?[toolCall.id] {
+            part["thoughtSignature"] = signature
+        }
+        parts.append(part)
     }
     return parts
 }

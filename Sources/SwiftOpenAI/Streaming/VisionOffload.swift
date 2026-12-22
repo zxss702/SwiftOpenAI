@@ -385,18 +385,21 @@ nonisolated func mergeContentBlocksForResult(
     anthropic: [[String: AnyCodableValue]]?,
     fileBindings: [String: FileBinding],
     responses: ResponsesMessageContext? = nil,
-    codexSessionID: String? = nil
+    codexSessionID: String? = nil,
+    geminiToolThoughtSignatures: [String: String] = [:]
 ) -> MessageContentBlocks? {
     if (anthropic == nil || anthropic?.isEmpty == true)
         && fileBindings.isEmpty
         && responses == nil
-        && codexSessionID == nil {
+        && codexSessionID == nil
+        && geminiToolThoughtSignatures.isEmpty {
         return nil
     }
     return MessageContentBlocks(
         anthropic: (anthropic?.isEmpty == false) ? anthropic : nil,
         fileBindings: fileBindings.isEmpty ? nil : fileBindings,
         responses: responses,
-        codexSessionID: codexSessionID
+        codexSessionID: codexSessionID,
+        geminiToolThoughtSignatures: geminiToolThoughtSignatures.isEmpty ? nil : geminiToolThoughtSignatures
     )
 }

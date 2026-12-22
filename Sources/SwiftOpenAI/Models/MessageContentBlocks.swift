@@ -11,17 +11,21 @@ public struct MessageContentBlocks: Codable, Sendable, Hashable {
     public var responses: ResponsesMessageContext?
     /// SIWC 的缓存路由标识，通过后续请求的 session-id 请求头重用。
     public var codexSessionID: String?
+    /// Gemini functionCall Part 的原始 thoughtSignature，按当前消息的工具调用 ID 索引。
+    public var geminiToolThoughtSignatures: [String: String]?
 
     public init(
         anthropic: [[String: AnyCodableValue]]? = nil,
         fileBindings: [String: FileBinding]? = nil,
         responses: ResponsesMessageContext? = nil,
-        codexSessionID: String? = nil
+        codexSessionID: String? = nil,
+        geminiToolThoughtSignatures: [String: String]? = nil
     ) {
         self.anthropic = anthropic
         self.fileBindings = fileBindings
         self.responses = responses
         self.codexSessionID = codexSessionID
+        self.geminiToolThoughtSignatures = geminiToolThoughtSignatures
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -29,6 +33,7 @@ public struct MessageContentBlocks: Codable, Sendable, Hashable {
         case fileBindings = "file_bindings"
         case responses
         case codexSessionID = "codex_session_id"
+        case geminiToolThoughtSignatures = "gemini_tool_thought_signatures"
     }
 
     public init(from decoder: Decoder) throws {
@@ -36,6 +41,7 @@ public struct MessageContentBlocks: Codable, Sendable, Hashable {
         anthropic = try container.decodeIfPresent([[String: AnyCodableValue]].self, forKey: .anthropic)
         fileBindings = try container.decodeIfPresent([String: FileBinding].self, forKey: .fileBindings)
         codexSessionID = try container.decodeIfPresent(String.self, forKey: .codexSessionID)
+        geminiToolThoughtSignatures = try container.decodeIfPresent([String: String].self, forKey: .geminiToolThoughtSignatures)
         if let legacy = try? container.decode([[String: AnyCodableValue]].self, forKey: .responses) {
             responses = ResponsesMessageContext(outputItems: legacy)
         } else {
@@ -85,6 +91,9 @@ public struct MessageContentBlocks: Codable, Sendable, Hashable {
         }
         if let codexSessionID = other.codexSessionID {
             copy.codexSessionID = codexSessionID
+        }
+        if let geminiToolThoughtSignatures = other.geminiToolThoughtSignatures {
+            copy.geminiToolThoughtSignatures = geminiToolThoughtSignatures
         }
         copy.mergeFileBindings(other.fileBindings)
         return copy
