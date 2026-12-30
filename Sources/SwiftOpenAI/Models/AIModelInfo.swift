@@ -6,16 +6,18 @@ public enum AIModelWireAPI: String, Codable, Sendable, Hashable {
     case completions
     case responses
     case codexResponses
+    case codexCLI
     case anthropic
     case gemini
 }
 
 /// AI 模型配置信息
 ///
-/// 对外统一暴露为一个值类型，内部区分四条传输线路：
+/// 对外统一暴露为一个值类型，内部区分多条传输线路：
 /// - `chat/completions`
 /// - 通用 `/responses`
-/// - Codex（ChatGPT backend，复用 Responses 协议）
+/// - Codex SIWC（`https://api.openai.com/v1`，复用 Responses 协议）
+/// - Codex CLI（ChatGPT backend，模拟 `codex-rs` 登录）
 /// - Anthropic Messages API（`/v1/messages`）
 /// - Gemini API（`/v1beta/models/{model}:generateContent`）
 ///
@@ -25,6 +27,7 @@ public enum AIModelInfoValue: Sendable, Codable, Hashable {
     case completions(CompletionsInfo)
     case responses(ResponsesInfo)
     case codex(CodexInfo)
+    case codexCLI(CodexCLIInfo)
     case anthropic(AnthropicInfo)
     case gemini(GeminiInfo)
 
@@ -51,6 +54,8 @@ public enum AIModelInfoValue: Sendable, Codable, Hashable {
             return .responses
         case .codex:
             return .codexResponses
+        case .codexCLI:
+            return .codexCLI
         case .anthropic:
             return .anthropic
         case .gemini:
@@ -65,6 +70,8 @@ public enum AIModelInfoValue: Sendable, Codable, Hashable {
         case .responses(let info):
             return info.modelID
         case .codex(let info):
+            return info.modelID
+        case .codexCLI(let info):
             return info.modelID
         case .anthropic(let info):
             return info.modelID
@@ -82,6 +89,8 @@ public enum AIModelInfoValue: Sendable, Codable, Hashable {
             return info.token
         case .codex(let info):
             return info.accessToken
+        case .codexCLI(let info):
+            return info.accessToken
         case .anthropic(let info):
             return info.token
         case .gemini(let info):
@@ -97,6 +106,8 @@ public enum AIModelInfoValue: Sendable, Codable, Hashable {
         case .responses(let info):
             return info.baseURL
         case .codex(let info):
+            return info.baseURL
+        case .codexCLI(let info):
             return info.baseURL
         case .anthropic(let info):
             return info.baseURL
@@ -130,6 +141,11 @@ public enum AIModelInfoValue: Sendable, Codable, Hashable {
         return info
     }
 
+    public var codexCLIInfo: CodexCLIInfo? {
+        guard case .codexCLI(let info) = self else { return nil }
+        return info
+    }
+
     public var anthropicInfo: AnthropicInfo? {
         guard case .anthropic(let info) = self else { return nil }
         return info
@@ -149,6 +165,13 @@ public enum AIModelInfoValue: Sendable, Codable, Hashable {
 
     public var isCodex: Bool {
         if case .codex = self {
+            return true
+        }
+        return false
+    }
+
+    public var isCodexCLI: Bool {
+        if case .codexCLI = self {
             return true
         }
         return false
@@ -240,6 +263,51 @@ public enum AIModelInfoValue: Sendable, Codable, Hashable {
 
         public var defaultHeaders: [String: String] {
             ["Authorization": "Bearer \(accessToken)"]
+        }
+    }
+
+    /// 模拟 `codex-rs` CLI 登录的 ChatGPT 后端配置（`https://chatgpt.com/backend-api/codex`）。
+    public struct CodexCLIInfo: Sendable, Codable, Hashable {
+        public static let defaultBaseURL = "https://chatgpt.com/backend-api/codex"
+        public static let defaultOriginator = "codex_cli_rs"
+        public static let defaultUserAgent = "codex_cli_rs/0.180.0 (macOS)"
+
+        public let accessToken: String
+        public let accountID: String
+        public let modelID: String
+        /// API 根 URL（默认 `https://chatgpt.com/backend-api/codex`，请求时追加 `/responses`）
+        public let baseURL: String
+        public let isFedRAMPAccount: Bool
+
+        public init(
+            accessToken: String,
+            accountID: String,
+            modelID: String = "gpt-5.6-luna",
+            baseURL: String = Self.defaultBaseURL,
+            isFedRAMPAccount: Bool = false
+        ) {
+            self.accessToken = accessToken
+            self.accountID = accountID
+            self.modelID = modelID
+            self.baseURL = APIBaseURL.normalize(baseURL)
+            self.isFedRAMPAccount = isFedRAMPAccount
+        }
+
+        public var resolvedURL: URL? {
+            try? APIBaseURL.parse(baseURL)
+        }
+
+        public var defaultHeaders: [String: String] {
+            var headers: [String: String] = [
+                "Authorization": "Bearer \(accessToken)",
+                "ChatGPT-Account-ID": accountID,
+                "originator": Self.defaultOriginator,
+                "User-Agent": Self.defaultUserAgent
+            ]
+            if isFedRAMPAccount {
+                headers["X-OpenAI-Fedramp"] = "true"
+            }
+            return headers
         }
     }
 

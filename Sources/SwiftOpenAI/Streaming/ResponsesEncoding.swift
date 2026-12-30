@@ -17,9 +17,30 @@ struct PreparedResponsesRequest: Sendable {
     let fileBindings: [String: FileBinding]
 
     nonisolated var codexSessionID: String? {
-        guard metadata.providerName == "openai-codex" else { return nil }
+        guard isCodexProviderName(metadata.providerName) else { return nil }
         return urlRequest.value(forHTTPHeaderField: "session-id")
     }
+
+    nonisolated var codexTurnScope: String? {
+        guard metadata.providerName == "openai-codex-cli" else { return nil }
+        return codexRoutingScope(for: urlRequest, modelID: metadata.resolvedModel)
+    }
+
+    nonisolated func codexTurnState(received: String?) -> String? {
+        guard codexTurnScope != nil else { return nil }
+        // Keep the first server token unchanged throughout the tool turn.
+        return urlRequest.value(forHTTPHeaderField: "x-codex-turn-state") ?? received
+    }
+}
+
+nonisolated func isCodexProviderName(_ providerName: String) -> Bool {
+    providerName == "openai-codex" || providerName == "openai-codex-cli"
+}
+
+private nonisolated func codexRoutingScope(for request: URLRequest, modelID: String) -> String? {
+    guard let url = request.url, let sessionID = request.value(forHTTPHeaderField: "session-id") else { return nil }
+    let account = request.value(forHTTPHeaderField: "ChatGPT-Account-ID") ?? ""
+    return ContentBlocksCrypto.sha256Hex(of: Data("\(url.absoluteString)\n\(account)\n\(modelID)\n\(sessionID)".utf8))
 }
 
 nonisolated func validateResponsesParameters(
@@ -74,7 +95,13 @@ nonisolated func makeResponsesURLRequest(
         thinkLevel: thinkLevel,
         extraBody: extraBody,
         baseURL: config.baseURL.absoluteString,
-        wireAPI: config.providerName == "openai-codex" ? .codexResponses : .responses
+        wireAPI: {
+            switch config.providerName {
+            case "openai-codex": return .codexResponses
+            case "openai-codex-cli": return .codexCLI
+            default: return .responses
+            }
+        }()
     )
 
     var request = URLRequest(url: url)
@@ -97,7 +124,7 @@ nonisolated func makeResponsesURLRequest(
     for (key, value) in config.defaultHeaders {
         request.setValue(value, forHTTPHeaderField: key)
     }
-    if config.providerName == "openai-codex",
+    if isCodexProviderName(config.providerName),
        request.value(forHTTPHeaderField: "session-id")?.isEmpty != false {
         let previousSessionID = messages.reversed().lazy.compactMap { message -> String? in
             guard case .assistant(let assistant) = message,
@@ -106,6 +133,22 @@ nonisolated func makeResponsesURLRequest(
             return sessionID
         }.first
         request.setValue(previousSessionID ?? UUID().uuidString, forHTTPHeaderField: "session-id")
+    }
+    if config.providerName == "openai-codex-cli",
+       request.value(forHTTPHeaderField: "x-codex-turn-state")?.isEmpty != false {
+        let scope = codexRoutingScope(for: request, modelID: config.modelID)
+        for message in messages.reversed() {
+            if case .user = message { break }
+            guard case .assistant(let assistant) = message else { continue }
+            // A new user message or a completed assistant answer starts a new turn.
+            guard !(assistant.toolCalls?.isEmpty ?? true),
+                  let blocks = assistant.contentBlocks,
+                  blocks.codexTurnScope == scope,
+                  let state = blocks.codexTurnState, !state.isEmpty else { break }
+            if let context = blocks.responses, context.inputItems(for: assistant) == nil { break }
+            request.setValue(state, forHTTPHeaderField: "x-codex-turn-state")
+            break
+        }
     }
     return PreparedResponsesRequest(
         urlRequest: request,
@@ -181,7 +224,7 @@ nonisolated func makeResponsesRequestBody(
     if let textControls = try encodeResponsesTextControls(responseFormat) {
         body["text"] = textControls
     }
-    if wireAPI == .codexResponses || family == .openai {
+    if wireAPI == .codexResponses || wireAPI == .codexCLI || family == .openai {
         body["include"] = ["reasoning.encrypted_content"]
     }
     for (key, value) in extraBody ?? [:] {
@@ -238,6 +281,15 @@ nonisolated func makeResponsesRequestBody(
             body["tools"] = hosted.isEmpty ? nil : hosted
         }
         body["input"] = input
+    } else if wireAPI == .codexCLI {
+        // ChatGPT backend (/backend-api/codex/responses) aligns with codex-rs ResponsesApiRequest:
+        // standard top-level tools (never SIWC additional_tools), store=false, stream=true.
+        for key in ["temperature", "top_p", "max_output_tokens",
+                    "frequency_penalty", "presence_penalty", "stop"] {
+            body.removeValue(forKey: key)
+        }
+        body["store"] = false
+        body["stream"] = true
     }
     return body
 }
@@ -297,7 +349,7 @@ nonisolated func encodeResponsesInputItems(
             }
             return [[
                 "type": "message",
-                "role": wireAPI == .codexResponses ? "developer" : "system",
+                "role": (wireAPI == .codexResponses || wireAPI == .codexCLI) ? "developer" : "system",
                 "content": [["type": "input_text", "text": text]]
             ]]
 
@@ -307,7 +359,7 @@ nonisolated func encodeResponsesInputItems(
             }
             return [[
                 "type": "message",
-                "role": wireAPI == .codexResponses ? "developer" : "system",
+                "role": (wireAPI == .codexResponses || wireAPI == .codexCLI) ? "developer" : "system",
                 "content": [["type": "input_text", "text": text]]
             ]]
 

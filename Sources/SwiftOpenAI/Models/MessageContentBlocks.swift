@@ -9,8 +9,11 @@ public struct MessageContentBlocks: Codable, Sendable, Hashable {
     public var fileBindings: [String: FileBinding]?
     /// Responses 隐藏字段和分段映射；正文和工具参数始终来自 assistant 的 C 字段。
     public var responses: ResponsesMessageContext?
-    /// SIWC 的缓存路由标识，通过后续请求的 session-id 请求头重用。
+    /// SIWC / Codex CLI 的缓存路由标识，通过后续请求的 session-id 请求头重用。
     public var codexSessionID: String?
+    /// Codex CLI 同一轮工具调用的服务端路由令牌及所属会话/账户范围。
+    public var codexTurnState: String?
+    public var codexTurnScope: String?
     /// Gemini functionCall Part 的原始 thoughtSignature，按当前消息的工具调用 ID 索引。
     public var geminiToolThoughtSignatures: [String: String]?
 
@@ -19,12 +22,16 @@ public struct MessageContentBlocks: Codable, Sendable, Hashable {
         fileBindings: [String: FileBinding]? = nil,
         responses: ResponsesMessageContext? = nil,
         codexSessionID: String? = nil,
+        codexTurnState: String? = nil,
+        codexTurnScope: String? = nil,
         geminiToolThoughtSignatures: [String: String]? = nil
     ) {
         self.anthropic = anthropic
         self.fileBindings = fileBindings
         self.responses = responses
         self.codexSessionID = codexSessionID
+        self.codexTurnState = codexTurnState
+        self.codexTurnScope = codexTurnScope
         self.geminiToolThoughtSignatures = geminiToolThoughtSignatures
     }
 
@@ -33,6 +40,8 @@ public struct MessageContentBlocks: Codable, Sendable, Hashable {
         case fileBindings = "file_bindings"
         case responses
         case codexSessionID = "codex_session_id"
+        case codexTurnState = "codex_turn_state"
+        case codexTurnScope = "codex_turn_scope"
         case geminiToolThoughtSignatures = "gemini_tool_thought_signatures"
     }
 
@@ -41,6 +50,8 @@ public struct MessageContentBlocks: Codable, Sendable, Hashable {
         anthropic = try container.decodeIfPresent([[String: AnyCodableValue]].self, forKey: .anthropic)
         fileBindings = try container.decodeIfPresent([String: FileBinding].self, forKey: .fileBindings)
         codexSessionID = try container.decodeIfPresent(String.self, forKey: .codexSessionID)
+        codexTurnState = try container.decodeIfPresent(String.self, forKey: .codexTurnState)
+        codexTurnScope = try container.decodeIfPresent(String.self, forKey: .codexTurnScope)
         geminiToolThoughtSignatures = try container.decodeIfPresent([String: String].self, forKey: .geminiToolThoughtSignatures)
         if let legacy = try? container.decode([[String: AnyCodableValue]].self, forKey: .responses) {
             responses = ResponsesMessageContext(outputItems: legacy)
@@ -91,6 +102,12 @@ public struct MessageContentBlocks: Codable, Sendable, Hashable {
         }
         if let codexSessionID = other.codexSessionID {
             copy.codexSessionID = codexSessionID
+        }
+        if let codexTurnState = other.codexTurnState {
+            copy.codexTurnState = codexTurnState
+        }
+        if let codexTurnScope = other.codexTurnScope {
+            copy.codexTurnScope = codexTurnScope
         }
         if let geminiToolThoughtSignatures = other.geminiToolThoughtSignatures {
             copy.geminiToolThoughtSignatures = geminiToolThoughtSignatures

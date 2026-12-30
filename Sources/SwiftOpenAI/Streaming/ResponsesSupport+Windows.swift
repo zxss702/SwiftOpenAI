@@ -20,6 +20,7 @@ nonisolated func executeResponsesStreamWithURLSession(
         var statusCode = 0
         var responseBody = Data()
         var lastSendTime = Date().timeIntervalSince1970
+        var codexTurnState = preparedRequest.codexTurnState(received: nil)
 
         streamLoop: for try await event in stream {
             try Task.checkCancellation()
@@ -27,6 +28,9 @@ nonisolated func executeResponsesStreamWithURLSession(
             case .response(let response):
                 statusCode = response.statusCode
                 metadata = metadata.withRequestID(ProviderResponseNormalizer.requestID(from: response))
+                codexTurnState = preparedRequest.codexTurnState(
+                    received: response.value(forHTTPHeaderField: "x-codex-turn-state")
+                )
             case .data(let data):
                 if !(200...299).contains(statusCode) {
                     responseBody.append(data)
@@ -55,7 +59,7 @@ nonisolated func executeResponsesStreamWithURLSession(
         transfer.cancel()
         guard (200...299).contains(statusCode) else {
             let text = String(data: responseBody, encoding: .utf8) ?? "无法解析响应内容（非UTF-8）"
-            if metadata.providerName == "openai-codex" {
+            if isCodexProviderName(metadata.providerName) {
                 throw codexHTTPError(body: text, status: statusCode, requestID: metadata.requestID)
             }
             throw mapModelHTTPError(message: text, code: statusCode, requestID: metadata.requestID)
@@ -68,7 +72,7 @@ nonisolated func executeResponsesStreamWithURLSession(
             finalize: true
         )
 
-        if metadata.providerName == "openai-codex", !state.receivedCompleted {
+        if isCodexProviderName(metadata.providerName), !state.receivedCompleted {
             throw OpenAIError.streamingError("Codex stream ended without response.completed")
         }
 
@@ -91,7 +95,9 @@ nonisolated func executeResponsesStreamWithURLSession(
                 anthropic: nil,
                 fileBindings: preparedRequest.fileBindings,
                 responses: ResponsesMessageContext(outputItems: state.outputItems),
-                codexSessionID: preparedRequest.codexSessionID
+                codexSessionID: preparedRequest.codexSessionID,
+                codexTurnState: codexTurnState,
+                codexTurnScope: codexTurnState == nil ? nil : preparedRequest.codexTurnScope
             )
         )
     } onCancel: {

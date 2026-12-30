@@ -38,7 +38,7 @@ enum MultimediaCapabilityResolver {
 
         // GPT models and every Codex sign-in model (including aliases) pass images
         // through without a local capability allowlist.
-        if wireAPI == .codexResponses || id.hasPrefix("gpt-") || id.hasPrefix("chatgpt-")
+        if wireAPI == .codexResponses || wireAPI == .codexCLI || id.hasPrefix("gpt-") || id.hasPrefix("chatgpt-")
             || id == "o1" || id.hasPrefix("o1-") || id == "o3" || id.hasPrefix("o3-") || id.hasPrefix("o4") {
             capability.supportsImage = true
         }
@@ -48,7 +48,7 @@ enum MultimediaCapabilityResolver {
             capability.usesVideoReference = wireAPI == .responses && id == "gpt-6.3-astra"
             capability.supportsVideo = capability.usesVideoReference
         }
-        if wireAPI == .codexResponses {
+        if wireAPI == .codexResponses || wireAPI == .codexCLI {
             capability.supportsVideo = false
         }
 

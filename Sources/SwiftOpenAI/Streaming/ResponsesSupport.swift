@@ -109,7 +109,7 @@ private nonisolated func executeResponsesStreamWithHTTPClient(
 
     guard (200...299).contains(Int(response.status.code)) else {
         let responseBody = try await responsesBodyString(from: response.body)
-        if preparedRequest.metadata.providerName == "openai-codex" {
+        if isCodexProviderName(preparedRequest.metadata.providerName) {
             throw codexHTTPError(body: responseBody, status: Int(response.status.code),
                 requestID: ProviderResponseNormalizer.requestID(from: response.headers))
         }
@@ -124,6 +124,9 @@ private nonisolated func executeResponsesStreamWithHTTPClient(
     var state = ResponsesStreamState()
     var metadata = preparedRequest.metadata.withRequestID(
         ProviderResponseNormalizer.requestID(from: response.headers)
+    )
+    let codexTurnState = preparedRequest.codexTurnState(
+        received: response.headers.first(name: "x-codex-turn-state")
     )
 
     for try await part in response.body {
@@ -154,7 +157,7 @@ private nonisolated func executeResponsesStreamWithHTTPClient(
         finalize: true
     )
 
-    if metadata.providerName == "openai-codex", !state.receivedCompleted {
+    if isCodexProviderName(metadata.providerName), !state.receivedCompleted {
         throw OpenAIError.streamingError("Codex stream ended without response.completed")
     }
 
@@ -176,7 +179,9 @@ private nonisolated func executeResponsesStreamWithHTTPClient(
             anthropic: nil,
             fileBindings: preparedRequest.fileBindings,
             responses: ResponsesMessageContext(outputItems: state.outputItems),
-            codexSessionID: preparedRequest.codexSessionID
+            codexSessionID: preparedRequest.codexSessionID,
+            codexTurnState: codexTurnState,
+            codexTurnScope: codexTurnState == nil ? nil : preparedRequest.codexTurnScope
         )
     )
 }

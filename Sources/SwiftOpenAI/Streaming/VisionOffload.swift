@@ -386,12 +386,16 @@ nonisolated func mergeContentBlocksForResult(
     fileBindings: [String: FileBinding],
     responses: ResponsesMessageContext? = nil,
     codexSessionID: String? = nil,
+    codexTurnState: String? = nil,
+    codexTurnScope: String? = nil,
     geminiToolThoughtSignatures: [String: String] = [:]
 ) -> MessageContentBlocks? {
     if (anthropic == nil || anthropic?.isEmpty == true)
         && fileBindings.isEmpty
         && responses == nil
         && codexSessionID == nil
+        && codexTurnState == nil
+        && codexTurnScope == nil
         && geminiToolThoughtSignatures.isEmpty {
         return nil
     }
@@ -400,6 +404,8 @@ nonisolated func mergeContentBlocksForResult(
         fileBindings: fileBindings.isEmpty ? nil : fileBindings,
         responses: responses,
         codexSessionID: codexSessionID,
+        codexTurnState: codexTurnState,
+        codexTurnScope: codexTurnScope,
         geminiToolThoughtSignatures: geminiToolThoughtSignatures.isEmpty ? nil : geminiToolThoughtSignatures
     )
 }

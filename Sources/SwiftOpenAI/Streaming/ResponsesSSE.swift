@@ -178,8 +178,8 @@ private nonisolated func processResponsesSSELine(
         }
         state.isComplete = true
 
-    case "response.failed" where metadata.providerName == "openai-codex",
-         "error" where metadata.providerName == "openai-codex":
+    case "response.failed" where isCodexProviderName(metadata.providerName),
+         "error" where isCodexProviderName(metadata.providerName):
         throw codexResponseError(json, body: dataString, status: 200, requestID: metadata.requestID)
 
     case "response.failed":
